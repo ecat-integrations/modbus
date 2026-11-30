@@ -103,8 +103,12 @@ public class ModbusLockObservabilityTest {
             // 超时真相行在执行者线程离队点落账（与调用方返回 µs 级滞后）——轮询到日志
             // 事件已发生再断言（非固定 sleep 猜测）
             long deadline = System.currentTimeMillis() + 5000;
+            // 只认本测试持锁者（owner=dev-holder）的那一行：appender 挂在按类名共享的 executor
+            // logger 上，同 JVM 先跑的用例在 CPU 争抢下会有迟到的超时行混进来（其 holder 是
+            // 别的 owner 或 lock currently free），按前缀破门会拿外来行去断言本测试的持锁 key
             String formatted = joined(appender, Level.ERROR);
-            while (!formatted.contains("Acquire timeout: ") && System.currentTimeMillis() < deadline) {
+            while (!(formatted.contains("Acquire timeout: ") && formatted.contains("dev-holder"))
+                    && System.currentTimeMillis() < deadline) {
                 Thread.sleep(10);
                 formatted = joined(appender, Level.ERROR);
             }
@@ -127,7 +131,9 @@ public class ModbusLockObservabilityTest {
             assertNotNull("预算内应等到队头交接", secondKey.get());
             assertTrue(source.release(secondKey.get()));
         } finally {
-            detach(ModbusSource.class, appender);
+            // 断言红也要放锁：release 写在 try 内的话，红一次就泄一个 HELD 到 300s 兜底强收
+            source.release(holderKey);
+            detach(ModbusConnectionExecutor.class, appender);   // appender 挂在 executor logger 上，须从同一处解绑
         }
     }
 
