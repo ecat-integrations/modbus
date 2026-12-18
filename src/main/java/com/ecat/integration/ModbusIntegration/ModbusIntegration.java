@@ -15,6 +15,7 @@ import com.ecat.integration.ModbusIntegration.Sdk.ModbusSdkTimers;
 import com.ecat.integration.ModbusIntegration.Slave.ModbusSlaveConfig;
 import com.ecat.integration.ModbusIntegration.Slave.ModbusSerialSlaveConfig;
 import com.ecat.integration.ModbusIntegration.Slave.ModbusSlaveRegistry;
+import com.ecat.integration.SerialIntegration.ReadMode;
 import com.ecat.integration.SerialIntegration.SerialInfo;
 import com.ecat.integration.SerialIntegration.SerialIntegration;
 import com.ecat.integration.SerialIntegration.SerialSource;
@@ -237,7 +238,8 @@ public class ModbusIntegration extends IntegrationBase implements ResourceQuery<
     private SerialInfo convertToSerialInfo(ModbusSerialInfo info) {
         return new SerialInfo(
             info.getPortName(), info.getBaudrate(), info.getDataBits(),
-            info.getStopBits(), info.getParity(), 0, info.getTimeout());
+            info.getStopBits(), info.getParity(), 0, info.getTimeout())
+            .readMode(ReadMode.STREAM_EXCLUSIVE);   // RTU 直持流：口不开读线程（serial 不再先起后停）
     }
     
     private String getConnectionIdentity(ModbusInfo info) {

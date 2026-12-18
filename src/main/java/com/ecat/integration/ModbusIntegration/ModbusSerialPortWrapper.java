@@ -16,6 +16,10 @@ import java.io.OutputStream;
  * 直接使用底层 SerialPort 的 InputStream/OutputStream，并在 open() 时暂停
  * SerialSourceEventAdapter 防止数据竞争。</p>
  *
+ * <p>RTU 口注册即独占：读模式由注册信息声明（convertToSerialInfo 置 STREAM_EXCLUSIVE），
+ * serial 开口即独占、读线程从头不存在——open()/destroy() 的 pause/resume 对注册即独占口
+ * 在 serial 侧为无操作，保留调用是直持方生命周期的幂等保险（声明在注册信息而非事后叫停）。</p>
+ *
  * @author coffee
  */
 public class ModbusSerialPortWrapper implements SerialPortWrapper {
@@ -37,7 +41,7 @@ public class ModbusSerialPortWrapper implements SerialPortWrapper {
      *
      * <p>直接使用底层 SerialPort 的 InputStream/OutputStream，
      * 在 open() 时暂停 SerialSourceEventAdapter 防止数据竞争，
-     * 在 destroy() 时恢复 event adapter。</p>
+     * 在 destroy() 时恢复 event adapter；注册即独占的口两者均为 serial 侧无操作（幂等保险）。</p>
      *
      * @param info         串口配置信息
      * @param serialSource  来自 serial integration 的串口资源
@@ -55,7 +59,8 @@ public class ModbusSerialPortWrapper implements SerialPortWrapper {
     public void open() throws Exception {
         // Modbus4J 的 SerialMaster.openConnection() 会在每次事务前
         // 调用 close()→open()。串口已由 SerialSource 打开，这里只需暂停
-        // event adapter 防止它读取数据（避免与 InputStream 竞争）。
+        // event adapter 防止它读取数据（避免与 InputStream 竞争）；
+        // 注册即独占口 serial 侧为无操作（读线程从未存在，此调用是幂等保险）。
         if (!adapterPaused) {
             serialSource.pauseEventAdapter();
             adapterPaused = true;
@@ -71,7 +76,7 @@ public class ModbusSerialPortWrapper implements SerialPortWrapper {
     }
 
     /**
-     * 真正的资源释放：恢复 event adapter。
+     * 真正的资源释放：恢复 event adapter（注册即独占口 serial 侧无操作——幂等保险）。
      * 由 ModbusMasterFactory.destroyMaster() 或 ModbusSlaveServer.stop() 调用。
      */
     public void destroy() {
@@ -83,7 +88,7 @@ public class ModbusSerialPortWrapper implements SerialPortWrapper {
 
     @Override
     public InputStream getInputStream() {
-        // event adapter 已在 open() 中暂停，不会竞争数据。
+        // event adapter 已在 open() 中暂停，不会竞争数据（注册即独占口本就无读线程）。
         // jSerialComm 断口异常文案不在 modbus4j listener 的退出白名单内，须翻译后才交给
         // modbus4j，否则对端永久离线时读线程 50ms 循环永续（磁盘刷爆事故根因）。
         return new JSerialCommExitTranslationInputStream(serialSource.getSerialPort().getInputStream());
